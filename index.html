@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>推料小牛 牛舍監控台</title>
+<link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+
+<header class="wrap mast">
+  <div class="title-block">
+    <div class="tb-title">
+      <h1>推料小牛</h1>
+      <p>牛舍監控台</p>
+    </div>
+    <dl class="tb-cell"><dt>牛舍</dt><dd>示範牛舍・4 個牛位</dd></dl>
+    <dl class="tb-cell"><dt>巡邏排程</dt><dd>每天 6 趟</dd></dl>
+    <dl class="tb-cell"><dt>資料來源</dt><dd title="目前畫面上的資料是模擬產生的，還沒有接上實體小車">模擬資料</dd></dl>
+    <dl class="tb-cell"><dt>現在時間</dt><dd><time id="clock"></time></dd></dl>
+  </div>
+  <div class="tabs" role="tablist" focusgroup="tablist nomemory" aria-label="監控台分頁">
+    <button type="button" role="tab" id="tab-live" data-tab="live" aria-selected="true" focusgroupstart>即時巡邏</button>
+    <button type="button" role="tab" id="tab-trend" data-tab="trend" aria-selected="false">長期趨勢</button>
+    <button type="button" role="tab" id="tab-health" data-tab="health" aria-selected="false">牛位健康<span class="tab-count" id="alertCount" hidden></span></button>
+    <button type="button" role="tab" id="tab-records" data-tab="records" aria-selected="false">巡邏紀錄</button>
+    <button type="button" role="tab" id="tab-about" data-tab="about" aria-selected="false">系統說明</button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ============ 即時巡邏 ============ -->
+  <section role="tabpanel" aria-labelledby="tab-live">
+    <div class="panel-body live">
+      <div class="live-main">
+        <div class="blk">
+          <div class="blk-head">
+            <h2>走道即時畫面</h2>
+            <div class="run-meta"><span class="state" id="runState">待命</span><span class="timer" id="runTimer">0.0 秒</span></div>
+          </div>
+          <p class="sub">模擬小車。沿黑線前進，到每個牛位先量側向距離，有飼料才推。</p>
+          <svg id="scene" viewBox="0 0 1000 312" role="img" aria-label="牛舍走道平面圖：四個牛位、飼料與推料小車的位置"></svg>
+          <ol class="steps" id="steps">
+            <li data-step="move">前進</li>
+            <li data-step="stop">停在牛位</li>
+            <li data-step="sense">量側向距離</li>
+            <li data-step="judge">判斷有沒有飼料</li>
+            <li data-step="act">推料或通過</li>
+          </ol>
+          <div class="controls">
+            <button type="button" class="btn primary" id="btnStart">開始巡邏</button>
+            <button type="button" class="btn" id="btnStop">停止</button>
+            <div class="seg" role="group" aria-label="播放速度">
+              <button type="button" data-speed="1" aria-pressed="true">1×</button>
+              <button type="button" data-speed="2" aria-pressed="false">2×</button>
+              <button type="button" data-speed="4" aria-pressed="false">4×</button>
+            </div>
+            <span class="hint">待命時點一下飼料區，可以放上或拿走飼料。</span>
+          </div>
+          <details class="setup">
+            <summary>展示設定</summary>
+            <div class="setup-grid">
+              <fieldset>
+                <legend>哪幾格有飼料</legend>
+                <label><input type="checkbox" data-feed="0"> 牛位 1</label>
+                <label><input type="checkbox" data-feed="1"> 牛位 2</label>
+                <label><input type="checkbox" data-feed="2"> 牛位 3</label>
+                <label><input type="checkbox" data-feed="3"> 牛位 4</label>
+              </fieldset>
+              <fieldset>
+                <legend>動作時間（秒，調成跟實車一樣）</legend>
+                <label>兩個牛位之間 <input type="number" id="tTravel" min="0.5" max="20" step="0.5"></label>
+                <label>感測 <input type="number" id="tSense" min="0.5" max="10" step="0.5"></label>
+                <label>推料 <input type="number" id="tPush" min="0.5" max="20" step="0.5"></label>
+              </fieldset>
+            </div>
+          </details>
+        </div>
+
+        <div class="blk pair">
+          <div>
+            <div class="blk-head"><h2>這一趟的結果</h2></div>
+            <table class="data res" id="results"></table>
+          </div>
+          <div>
+            <div class="blk-head"><h2>實車對照</h2></div>
+            <figure class="shot">
+              <img id="shot" src="img/robot.jpg" alt="推料小牛實體照片">
+              <figcaption><span id="shotCap">推料小牛實體</span><small>照片取自實車測試影片，不是即時影像。</small></figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+
+      <aside class="live-rail">
+        <div class="blk">
+          <div class="blk-head"><h2>小車狀態</h2></div>
+          <dl class="readout">
+            <div><dt>位置</dt><dd id="stPos">起點</dd></div>
+            <div><dt>側向距離</dt><dd><span id="stDist">--</span><small> cm</small></dd></div>
+            <div><dt>推料臂</dt><dd id="stArm">收起</dd></div>
+            <div><dt>今日巡邏</dt><dd><span id="stToday">0</span><small> 趟</small></dd></div>
+          </dl>
+        </div>
+        <div class="blk">
+          <div class="blk-head"><h2>側向距離</h2></div>
+          <p class="sub">單位 cm。低於門檻代表旁邊有飼料。</p>
+          <div class="chart" id="liveChart"></div>
+        </div>
+        <div class="blk">
+          <div class="blk-head"><h2>事件紀錄</h2></div>
+          <ol class="log" id="log" aria-live="polite"><li class="log-empty">按「開始巡邏」後，小車回傳的事件會列在這裡。</li></ol>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 長期趨勢 ============ -->
+  <section role="tabpanel" aria-labelledby="tab-trend" hidden>
+    <div class="panel-body">
+      <div class="filter-row">
+        <span class="filter-label">期間</span>
+        <div class="seg" role="group" aria-label="統計期間" id="rangeSeg">
+          <button type="button" data-range="7" aria-pressed="false">近 7 天</button>
+          <button type="button" data-range="30" aria-pressed="true">近 30 天</button>
+          <button type="button" data-range="60" aria-pressed="false">近 60 天</button>
+        </div>
+        <span class="note">這 60 天的巡邏紀錄是模擬產生的，用來展示系統長期運作後能做的分析。</span>
+      </div>
+
+      <p class="lead" id="lead"></p>
+
+      <section class="sec">
+        <div class="sec-label">
+          <h2 id="trendTitle">每個牛位跟自己的平常比</h2>
+          <p class="sub">線是最近 3 天平均的每日推料次數，灰色帶是這一格自己的正常範圍。每天巡邏 6 趟。</p>
+          <button type="button" class="btn small" data-toggle-table aria-pressed="false">表格</button>
+        </div>
+        <div class="sec-body">
+          <div class="chart" id="trendChart"></div>
+          <div class="tablewrap" id="trendTable" hidden></div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-label">
+          <h2>每天每格推料幾次</h2>
+          <p class="sub">一格是一個牛位的一天，顏色越深代表那天推越多次。</p>
+          <button type="button" class="btn small" data-toggle-table aria-pressed="false">表格</button>
+        </div>
+        <div class="sec-body">
+          <div class="chart" id="dayHeat"></div>
+          <div class="scale" id="dayScale"></div>
+          <div class="tablewrap" id="dayTable" hidden></div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-label">
+          <h2 id="slotTitle">哪個時段最常有剩料</h2>
+          <p class="sub">各巡邏時段偵測到飼料的比例。</p>
+          <button type="button" class="btn small" data-toggle-table aria-pressed="false">表格</button>
+        </div>
+        <div class="sec-body">
+          <div class="chart" id="slotHeat"></div>
+          <div class="tablewrap" id="slotTable" hidden></div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-label">
+          <h2 id="shareTitle">各牛位需要推料的比例</h2>
+          <p class="sub">小車經過 100 次，有幾次需要推。</p>
+          <button type="button" class="btn small" data-toggle-table aria-pressed="false">表格</button>
+        </div>
+        <div class="sec-body">
+          <div class="chart narrow" id="shareBars"></div>
+          <div class="tablewrap" id="shareTable" hidden></div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============ 牛位健康 ============ -->
+  <section role="tabpanel" aria-labelledby="tab-health" hidden>
+    <div class="panel-body">
+      <div class="alerts" id="alerts"></div>
+
+      <section class="sec">
+        <div class="sec-label">
+          <h2>四個牛位現在的狀況</h2>
+          <p class="sub">近 7 天平均每天推料幾次，和這一格自己的基準。點一格看它的每日紀錄。</p>
+        </div>
+        <div class="sec-body"><div class="stall-strip" id="stallCards"></div></div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-label">
+          <h2 id="detailTitle">牛位 1 的每日推料次數</h2>
+          <p class="sub">灰色帶是這一格自己的正常範圍，黑線是基準平均。</p>
+          <button type="button" class="btn small" data-toggle-table aria-pressed="false">表格</button>
+        </div>
+        <div class="sec-body">
+          <div class="legend" id="detailLegend"></div>
+          <div class="chart" id="detailChart"></div>
+          <div class="tablewrap" id="detailTable" hidden></div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-label"><h2>已結束的警示</h2></div>
+        <div class="sec-body"><ul class="past-list" id="pastAlerts"></ul></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ============ 巡邏紀錄 ============ -->
+  <section role="tabpanel" aria-labelledby="tab-records" hidden>
+    <div class="panel-body">
+      <div class="blk-head">
+        <div><h2>巡邏紀錄</h2><p class="sub" id="recCount"></p></div>
+        <button type="button" class="btn" id="btnCsv">匯出 CSV</button>
+      </div>
+      <div class="tablewrap wide"><table class="data rec" id="recTable"></table></div>
+      <div class="more"><button type="button" class="btn" id="btnMore">顯示更多</button></div>
+    </div>
+  </section>
+
+  <!-- ============ 系統說明 ============ -->
+  <section role="tabpanel" aria-labelledby="tab-about" hidden>
+    <div class="panel-body about">
+      <div class="about-text">
+        <h2>小車怎麼決定要不要推</h2>
+        <ol class="plain">
+          <li>沿著地上的黑線前進，兩顆循線紅外線修正方向。</li>
+          <li>遇到橫線就停車，橫線是牛位的標記。</li>
+          <li>用側向超音波量旁邊的距離。</li>
+          <li>距離小於 15 cm 代表走道邊有飼料，放下推料臂把飼料推回去；沒有就直接通過。</li>
+        </ol>
+        <h2>長期監測怎麼判斷異常</h2>
+        <p>每個牛位都跟自己的過去比，不跟別格比。</p>
+        <ul class="plain">
+          <li>基準：4 天前往回 28 天的每日推料次數，取平均和標準差。已經被標記的日子不算進基準。</li>
+          <li>標記：最近 3 天的平均，和基準差超過 1.5 個標準差（至少 1 次）。</li>
+          <li>警示：同一個方向連續標記 3 天以上才發出。</li>
+        </ul>
+        <p>警示只代表「這一格跟平常不一樣」。小車只知道那裡有沒有飼料，不知道原因，所以每則警示都會請人去現場確認。</p>
+        <h2>資料來源</h2>
+        <p>這個版本的即時畫面和 60 天紀錄都是模擬資料。接上實車後，小車每做一個動作送出一行文字，監控台用同一套流程處理：</p>
+        <pre class="code">RUN,START,編號      開始一趟
+S,2,ARRIVE          到達牛位 2
+S,2,DIST,7.4        側向距離 7.4 cm
+S,2,FEED,1          判定有飼料（0 = 沒有）
+S,2,PUSH,START      開始推料
+S,2,PUSH,DONE       推料完成
+S,2,SKIP            直接通過
+RUN,END,32400       結束，用時 32.4 秒</pre>
+      </div>
+      <div class="about-side">
+        <figure class="shot">
+          <img src="img/robot.jpg" alt="推料小牛實體：圓形兩輪底盤上有 Arduino Uno，側面伸出冰棒棍做的推料臂和紙板耙子">
+          <figcaption><span>推料小牛實體</span><small>Arduino Uno、L298N 馬達驅動、SG90 伺服馬達帶動推料臂、側向超音波 HC-SR04。</small></figcaption>
+        </figure>
+        <h2>這個監控台能做什麼</h2>
+        <ul class="plain">
+          <li>即時巡邏：看小車走到哪、量到多少、有沒有推。</li>
+          <li>長期趨勢：兩個月內每個牛位、每個時段的推料情形。</li>
+          <li>牛位健康：自動找出剩料持續偏多或偏少的牛位。</li>
+          <li>巡邏紀錄：每一趟的原始數值，可以匯出成 CSV。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap foot">115-1 生物機電工程概論 第 6 組・推料小牛</footer>
+
+<script src="data.js?v=2"></script>
+<script src="charts.js?v=2"></script>
+<script src="app.js?v=2"></script>
+</body>
+</html>
